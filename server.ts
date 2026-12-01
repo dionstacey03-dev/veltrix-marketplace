@@ -162,13 +162,8 @@ const FX_CACHE_TTL_MS = 15 * 60 * 1000;
 let fxRateCache: CachedFxRate | null = null;
 
 async function fetchWithTimeout(url: string, timeoutMs = 4000): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+  // Keep the timeout active while callers consume the response body.
+  return fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
 }
 
 async function fetchLiveUsdToLkrRate(): Promise<{ lkrPerUsd: number; provider: string }> {
@@ -254,7 +249,10 @@ app.get('/api/currency/rates', async (req, res) => {
       });
     }
 
-    const fallbackRate = Number(process.env.DEFAULT_LKR_PER_USD || 300);
+    const configuredFallback = Number(process.env.DEFAULT_LKR_PER_USD || 300);
+    const fallbackRate = Number.isFinite(configuredFallback) && configuredFallback > 10 && configuredFallback < 10000
+      ? configuredFallback
+      : 300;
     return res.json({
       base: 'USD',
       rates: { USD: 1, LKR: fallbackRate },
